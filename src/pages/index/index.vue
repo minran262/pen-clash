@@ -766,14 +766,14 @@ export default {
   padding-bottom: 0.6vh;
 }
 .logo {
-  width: 4.2vw;
-  height: 4.2vw;
-  border-radius: 1vw;
+  width: 3.6vw;
+  height: 3.6vw;
+  border-radius: 0.9vw;
   margin-right: 1vw;
 }
 .title {
-  font-size: 2vw;
-  line-height: 2.6vw;
+  font-size: 1.85vw;
+  line-height: 2.3vw;
   color: #e9ecf0;
   margin-right: 1.2vw;
 }
@@ -785,10 +785,10 @@ export default {
   flex: 1;
 }
 .pillBtn {
-  height: 6.6vw;
-  padding-left: 3vw;
-  padding-right: 3vw;
-  border-radius: 3.3vw;
+  height: 5vw;
+  padding-left: 2.6vw;
+  padding-right: 2.6vw;
+  border-radius: 2.5vw;
   justify-content: center;
   align-items: center;
 }
@@ -807,10 +807,10 @@ export default {
   align-items: center;
   padding-left: 1.6vw;
   padding-right: 1.6vw;
-  height: 6.2vw;
+  height: 4.8vw;
 }
 .tab {
-  height: 5.4vw;
+  height: 4.3vw;
   padding-left: 2.4vw;
   padding-right: 2.4vw;
   border-radius: 3.3vw;
@@ -870,7 +870,7 @@ export default {
   align-items: center;
   background-color: #17191e;
   border-radius: 1vw;
-  padding: 0.95vw 1.5vw;
+  padding: 0.5vw 1.5vw;
   margin-bottom: 0.8vh;
 }
 .rowK {
