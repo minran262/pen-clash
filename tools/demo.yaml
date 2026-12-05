@@ -1,0 +1,41 @@
+mixed-port: 7890
+socks-port: 7891
+allow-lan: false
+mode: rule
+log-level: info
+external-controller: 127.0.0.1:9090
+secret: ""
+ipv6: false
+dns:
+  enable: true
+  listen: 127.0.0.1:1053
+  enhanced-mode: redir-host
+  nameserver:
+    - 223.5.5.5
+    - 119.29.29.29
+
+proxies:
+  - {name: "示例-东京-01", type: ss, server: 127.0.0.1, port: 18388, cipher: aes-128-gcm, password: demo-pass}
+  - {name: "示例-香港-02", type: ss, server: 127.0.0.1, port: 18389, cipher: aes-128-gcm, password: demo-pass}
+  - {name: "示例-新加坡-03", type: ss, server: 127.0.0.1, port: 18390, cipher: aes-128-gcm, password: demo-pass}
+
+proxy-groups:
+  - name: PROXY
+    type: select
+    proxies:
+      - 示例-东京-01
+      - 示例-香港-02
+      - 示例-新加坡-03
+      - DIRECT
+  - name: 自动选择
+    type: url-test
+    url: http://www.gstatic.com/generate_204
+    interval: 300
+    tolerance: 50
+    proxies:
+      - 示例-东京-01
+      - 示例-香港-02
+      - 示例-新加坡-03
+
+rules:
+  - MATCH,PROXY

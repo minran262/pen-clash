@@ -1,0 +1,19 @@
+{
+  "name": "pen-clash",
+  "appName": "PenClash",
+  "appid": "8001795325325330",
+  "version": "0.2.0",
+  "icon": "icon.png",
+  "quickjs": {
+    "version": "20200705",
+    "bigNum": false
+  },
+  "single-js-bundle": false,
+  "scripts": {
+    "build": "aiot-cli -p",
+    "build:bin": "aiot-cli -q -p"
+  },
+  "dependencies": {},
+  "devDependencies": {},
+  "description": "词典笔上的 Clash 客户端（mihomo 核心 + 订阅/节点/测速/日志）"
+}
