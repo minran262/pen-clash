@@ -13,14 +13,14 @@ import { sh, q, readText, writeText } from './shell.js';
 import { WRAPPER_TEXT } from './proxyenv.js';
 import { ROOT } from './core.js';
 
-export const MARK = '/userdisk/penclash/proxy_env.on';
-export const WRAPPER = '/userdisk/penclash/runDictPen.proxy';
+export const MARK = ROOT + '/proxy_env.on';
+export const WRAPPER = ROOT + '/runDictPen.proxy';
 export const TARGET = '/usr/bin/runDictPen';
-export const ENV_LOG = '/userdisk/penclash/env.log';
+export const ENV_LOG = ROOT + '/env.log';
 export const DEFAULT_PROXY = 'http://127.0.0.1:7890';
-const SCRIPT = '/userdisk/penclash/restart_ui.sh';
-const SCRIPT_LOG = '/userdisk/penclash/restart_ui.log';
-const RC = '/userdisk/penclash/restart_ui.rc';
+const SCRIPT = ROOT + '/restart_ui.sh';
+const SCRIPT_LOG = ROOT + '/restart_ui.log';
+const RC = ROOT + '/restart_ui.rc';
 
 function tmpPath(tag) {
   return '/tmp/_pe_' + tag + '_' + Date.now() + '.txt';
@@ -68,7 +68,8 @@ export async function state() {
   const hasMark = await markExists();
   const mnt = await mounted();
   const env = await envActive();
-  return { on: hasMark, mounted: mnt, envHits: env.hits, pid: env.pid };
+  const patched = await browserPatchedCount();
+  return { on: hasMark, mounted: mnt, envHits: env.hits, pid: env.pid, patched: patched };
 }
 
 // 脱离本进程执行的重启脚本：kill runDictPen → 处理挂载 → 启动应用
@@ -76,19 +77,19 @@ function buildScript(appid, delaySec, action, proxyUrl) {
   const d = delaySec || 18;
   const lines = [
     '#!/bin/sh',
-    'LOG=/userdisk/penclash/env.log',
+    'LOG=' + ENV_LOG,
     'echo "restart begin $(date) action=' + action + '" >> $LOG',
     '/usr/bin/killall runDictPen 2>/dev/null',
-    'kill -9 $(pidof miniapp) 2>/dev/null',
-    'sleep 1'
+    'kill -9 $(pidof miniapp) 2>/dev/null'
   ];
   if (action === 'on') {
-    lines.push('/bin/mountpoint -q ' + TARGET + ' || /bin/mount --bind ' + WRAPPER + ' ' + TARGET);
+    lines.push('i=0; while [ $i -lt 6 ]; do /bin/mountpoint -q ' + TARGET + ' && break; /bin/mount --bind ' + WRAPPER + ' ' + TARGET + ' 2>/dev/null && break; i=$((i+1)); sleep 0.2; done');
     lines.push('echo "mount done: $(/bin/grep -c ' + TARGET + ' /proc/mounts)" >> $LOG');
   } else {
-    lines.push('/bin/umount ' + TARGET + ' 2>/dev/null || /bin/umount -l ' + TARGET + ' 2>/dev/null');
+    // 关闭时不 umount：wrapper 是运行时读标记文件的，没有标记就等于原版脚本；
+    // 而 umount 在 runDictPen 被 guardian 立刻重启的情况下必然 EBUSY。
     lines.push('/bin/rm -f ' + MARK);
-    lines.push('echo "umount done: $(/bin/grep -c ' + TARGET + ' /proc/mounts)" >> $LOG');
+    lines.push('echo "marker removed: $(/bin/grep -c ' + TARGET + ' /proc/mounts) mounts left" >> $LOG');
   }
   lines.push('sleep ' + d);
   lines.push('miniapp_cli start ' + appid + ' >/dev/null 2>&1');
@@ -101,6 +102,9 @@ function buildScript(appid, delaySec, action, proxyUrl) {
 export async function enable(proxyUrl, appid, delaySec) {
   const w = await ensureWrapper();
   if (!w.ok) return w;
+  // Chromium 内核（元素周期表）不认 --proxy-server（二进制里没有该开关，实测恒走 DIRECT），
+  // 这里仅做一次幂等还原，避免历史版本留下的补丁残留。
+  await patchBrowsers(false, null);
   const url = String(proxyUrl || DEFAULT_PROXY).trim() || DEFAULT_PROXY;
   const wt = writeText(MARK, url);
   if (!wt.ok) return { ok: false, message: '写标记失败' };
@@ -112,6 +116,7 @@ export async function enable(proxyUrl, appid, delaySec) {
 }
 
 export async function disable(appid, delaySec) {
+  await patchBrowsers(false, null);
   writeText(SCRIPT, buildScript(appid, delaySec, 'off', ''));
   sh('/bin/chmod +x ' + q(SCRIPT));
   sh('/bin/rm -f ' + q(RC));
@@ -134,3 +139,78 @@ export async function tailEnvLog(n) {
 }
 
 export const PATHS = { ROOT: ROOT, MARK: MARK, WRAPPER: WRAPPER, TARGET: TARGET };
+
+// ---------------------------------------------------------------------------
+// 浏览器类小程序（如「元素周期表」）走代理
+//
+// 实测结论：宿主注入的 http_proxy 会被 miniapp 继承，也会被浏览器进程继承（/proc/<pid>/environ
+// 里能看到 8 条变量），但 Chromium 内核并不读这些环境变量 —— 必须显式给 --proxy-server。
+// 所以这里把 <pkg>/a/assets/browser-runtime/pen_browser 换成一层包装脚本，原文件备份成
+// pen_browser.real；关闭时还原。改名是同盘 rename，186MB 也几乎瞬时。
+// ---------------------------------------------------------------------------
+export const BROWSER_LOG = ROOT + '/browser_patch.log';
+const BROWSER_SCRIPT = ROOT + '/browser_patch.sh';
+
+function buildBrowserScript(on, proxyUrl) {
+  const url = proxyUrl || DEFAULT_PROXY;
+  const lines = [
+    '#!/bin/sh',
+    'LOG=' + BROWSER_LOG,
+    'PROXY=' + url,
+    'echo "== $(date) mode=' + (on ? 'on' : 'off') + '" >> $LOG',
+    'for RT in $(/usr/bin/find /userdisk /userdata -maxdepth 12 -type d -name browser-runtime 2>/dev/null); do',
+    '  B=$RT/pen_browser',
+    '  R=$RT/pen_browser.real',
+    '  [ -f "$B" ] || [ -f "$R" ] || continue'
+  ];
+  if (on) {
+    lines.push('  if [ ! -f "$R" ]; then mv "$B" "$R" || continue; fi');
+    lines.push(
+      '  printf \'%s\\n\' \'#!/bin/sh\' \'DIR=$(cd "$(dirname "$0")" && pwd)\' ' +
+        "'exec \"$DIR/pen_browser.real\" --proxy-server=" +
+        url +
+        ' --proxy-bypass-list="127.0.0.1;localhost;::1" "$@"\' > "$B"'
+    );
+    lines.push('  chmod +x "$B"');
+    lines.push('  echo "patched $RT" >> $LOG');
+  } else {
+    lines.push('  if [ -f "$R" ]; then rm -f "$B"; mv "$R" "$B"; chmod +x "$B"; echo "reverted $RT" >> $LOG; fi');
+  }
+  lines.push('done');
+  lines.push('echo done >> $LOG');
+  lines.push('');
+  return lines.join('\n');
+}
+
+export async function patchBrowsers(on, proxyUrl) {
+  const w = writeText(BROWSER_SCRIPT, buildBrowserScript(on, proxyUrl));
+  if (!w.ok) return { ok: false, message: '写浏览器脚本失败' };
+  sh('/bin/chmod +x ' + q(BROWSER_SCRIPT));
+  sh('/bin/rm -f ' + q(BROWSER_LOG));
+  sh('/bin/sh ' + BROWSER_SCRIPT);
+  const t = await readText(BROWSER_LOG, 4000);
+  const log = String(t || '');
+  const hit = log.split('\n').filter(function (l) {
+    return l.indexOf('patched ') === 0 || l.indexOf('reverted ') === 0;
+  });
+  return { ok: true, changed: hit.length, log: hit };
+}
+
+export async function browserPatchedCount() {
+  const out = tmpPath('br');
+  sh('/bin/rm -f ' + q(out));
+  sh(
+    '/bin/sh -c ' +
+      q('/usr/bin/find /userdisk /userdata -maxdepth 12 -name pen_browser.real 2>/dev/null > ' + out)
+  );
+  const t = String((await readText(out, 2000)) || '');
+  sh('/bin/rm -f ' + q(out));
+  return t
+    .split('\n')
+    .map(function (x) {
+      return x.trim();
+    })
+    .filter(function (x) {
+      return x.charAt(0) === '/';
+    }).length;
+}

@@ -5,8 +5,8 @@
 > UI 不还原 FlClash（笔上只有 960×266 触摸屏，且没有 Flutter），**只还原核心功能**：
 > 内核启停、订阅导入/启用、节点列表与切换、延迟测速、模式切换（规则/全局/直连）、流量与连接数、运行日志。
 
-- appid：`8001795325325330`　版本：`0.2.0`
-- 产物：`8001795325325330.0_2_0.amr`
+- appid：`8001795325325330`　版本：`0.2.3`
+- 产物：`8001795325325330.0_2_3.amr`（137879 B，SHA256 `6D29B9FF66BE10F0E5B1FFA4125FBE363C52F991C1E390B74526D770554AE941`）
 - 设备实测：`YoudaoDictionaryPen-070`（RK3562 / aarch64 / 960×266）
 
 ## 重要边界：它不能「接管整机流量」
@@ -26,6 +26,59 @@
 
 这一点和 FlClash 在 Android 上的「VPN 模式」有本质差别，属于设备能力限制，不是实现取舍。
 
+## 0.2.3 变更（2026-12-06）：数据目录改为 app 专属 data
+
+0.2.2 送审被驳回，理由是「在 /userdisk 下拉屎了，请放在 app 自己专属的 data 下」。
+
+改动：
+
+1. 全部运行数据从 `/userdisk/penclash/` 迁到**本应用自己的数据目录**
+   `/userdisk/secondary/miniapp/data/mini_app/pkg/8001795325325330/data/`（每个 appid 都有这样一份 `data`）。
+2. `core.js` 新增 `ensureRoot()`：启动时 `mkdir -p data/{core,profiles,geo}`，若发现旧的
+   `/userdisk/penclash/` 就一次性 `mv` 过来并 `rm -rf` 掉旧目录（老用户升级无需手动迁移）。
+3. `envproxy.js` / `proxyenv.js` 里所有 marker、wrapper、日志、脚本路径都改到新 data 目录。
+4. 顺手清掉早期测试留在 `/userdisk` 根下的 `bd_fps.sh`、`bd_restart.sh`、`cfg30.bak`、`cfg60.json`。
+
+真机验证：安装后 data 目录里有 `GeoIP.dat` / `GeoSite.dat` / `country.mmdb` / `config.yaml` /
+`core/mihomo` / `profiles/*.yaml` / `proxy_env.on` / `runDictPen.proxy`；`/userdisk/penclash` 已不存在；
+从新目录启动内核正常（`PID 4024`、`已启动（代理端口 7890）`）。
+
+产物：`8001795325325330.0_2_3.amr`，137879 B，SHA256 `6D29B9FF66BE10F0E5B1FFA4125FBE363C52F991C1E390B74526D770554AE941`。
+
+## 0.2.2 变更（2026-12-06）：撤回「浏览器走代理」
+
+结论：**这台笔上的 Chromium 内核无法走代理**，已把 0.2.1 的浏览器补丁整套撤掉，`pen_browser` 恢复为原始 ELF。
+
+证据（都是真机取到的）：
+
+1. 启动参数确实生效——浏览器主进程完整 argv 里只有一处代理相关：`--proxy-server=http://127.0.0.1:7890`。
+2. 但浏览器的 netlog 里决策结果是直连：
+   `"proxy_info":"DIRECT"` / `"proxy_chain":"[direct://]"` / `"PROXY_CONFIG_CHANGED":{"new_config":{}}`。
+3. 对该 Chromium 二进制扫描：**没有 `--proxy-server` 字面量**，`ProxyServer` / `ProxyConfig` / `ProxyConfigService` 全部 0 命中（只剩 404 个无关的小写 `proxy`）⇒ 代理网络栈在编译时就被裁掉了。
+4. 也没有后备方案：`/proc/misc` 里没有 `tun`、`/sys/module` 无 tun、没有内核模块目录（TUN 不可用）；`which iptables` 失败（透明代理不可用）。
+
+补充：浏览器解析 `www.google.com` 得到 `127.0.0.1` / `::1` / `185.45.5.35`（DNS 污染），随后直连被重置，netlog 里的错误码是 `-101 CONNECTION_RESET` / `-102 REFUSED` / `-109 ADDRESS_UNREACHABLE`——这正是「google 打不开」的直接原因。
+
+因此「其他小程序走代理」现在只做一件事：把 `http_proxy/https_proxy/all_proxy` 注入宿主环境，**对读环境变量的程序（libcurl 类）有效**，对 Chromium 无效。0.2.2 里同步做了：
+
+- `enable()` 不再打浏览器补丁，只做一次幂等还原（清掉历史残留的 `pen_browser.real`）；
+- 设置页文案改为如实描述（元素周期表不可用）；
+- 版本 `0.2.2`，产物 `8001795325325330.0_2_2.amr`。
+
+## 0.2.1 变更（2026-12-06）：把「其他小程序走代理」做成真能用
+
+用户反馈「元素周期表无法使用 penclash，端到端失败」。查下来是两层问题：
+
+1. **环境继承本身是好的**：`pen_browser` 的 `/proc/<pid>/environ` 里确实有我们注入的 8 条 `*_proxy`（之前误判为「只有 PATH」，真实原因是当时笔上同时跑着两个 miniapp 宿主，浏览器由不带代理的旧宿主拉起，且它被 kill 后子进程 re-parent 到 init）。
+2. **但 Chromium 不读这些环境变量**：只注入 env 时打开网页，`core.log` 里一条网页域名都没有。于是加了第二层——浏览器启动参数补丁（`--proxy-server`），见下文「可选功能」。
+
+真机证据：补丁后 `/connections` 出现 `host=cdn.ls-jl.cn:443 inbound=DEFAULT-MIXED(7890)`，流量确认进了 mihomo。
+
+顺带修掉：
+
+- `browserPatchedCount()` / 补丁脚本的 `find -maxdepth` 从 9 调到 12（`…/pkg/<appid>/a/assets/browser-runtime/pen_browser.real` 深度是 10，原来永远统计到 0）。
+- 关闭路径不再 `umount`（guardian 秒级重启 runDictPen 导致必然 busy），改为「删 marker + 重启 UI」——wrapper 本来就是运行时读 marker 的。
+
 ## 0.2.0 变更（2026-12-05，用户反馈六条）
 
 产物 `8001795325325330.0_2_0.amr`，136704 B，SHA256 `F93F497D2FD27E0D6F6671730E4A115718DF65FF0330B7EC7B57500B6FE84E99`。
@@ -41,15 +94,6 @@
 
 - **订阅列表永远为空**：`listProfiles()` 用 `/bin/sh -c 'ls -1 … | grep -v "^\." > .ls.txt'`，在宿主 `execShell` 里这条管道写出的文件读回是空的（同类问题此前在 `echo -n 0/1` 上也出现过）。改成 `ls -1 > 文件` + JS 侧过滤（非点开头、非 `.txt`、`.ya?ml`/`.conf`），实测 `PC profiles n=3 [demo.yaml,real-local.yaml,real_sub.yaml]`。
 - **「当前分组」行多余**：放大后把节点列表挤出屏幕，删掉整行，「全部测速」挪到 tab 行右侧；分组 chips 改成单行横向 `scroller`（`scroll-direction="horizontal"`），不再换行。
-
-## 可选功能：让其他小程序走代理
-
-笔上没有 TUN/iptables，不能接管系统流量；但**宿主进程的环境变量**可以被注入，而 Chromium（「元素周期表」里的浏览器内核）与 libcurl 都读 `http_proxy/https_proxy`。
-
-- 实现：`tools/runDictPen.proxy`（原 `/usr/bin/runDictPen` + 按 `/userdisk/penclash/proxy_env.on` 是否存在注入 `http_proxy/https_proxy/all_proxy/no_proxy`）→ `mount --bind` 到 `/usr/bin/runDictPen` → 重启 UI 树（`killall runDictPen` + kill miniapp，由 guardian_run 拉起）。
-- 开关位置：设置页「其他小程序走代理」。开启/关闭都会重启一次 UI（8 秒），因为环境变量只在宿主启动时读一次。
-- 真机验证：开启后 `/proc/<miniapp>/environ` 里有 `HTTPS_PROXY=http://127.0.0.1:7890`（`hits=8`）；关闭后挂载消失、marker 删除。
-- 边界：只影响**读这些环境变量**的程序；不读 env 的进程仍直连。目标小程序是「元素周期表」（appid `8001237796221269`，Chromium 内核）。
 
 ## 功能
 
@@ -118,23 +162,31 @@ tools/
 
 ## 可选功能：让其他小程序也走代理（设置页开关）
 
-系统层面没有 TUN、也没有 iptables，没法接管整机流量；但**可以给 miniapp 宿主注入代理环境变量**，这样它派生的子进程（尤其是那些内嵌 Chromium 的「伪装浏览器」小程序）会跟着走本地端口。
+系统层面没有 TUN、也没有 iptables，没法接管整机流量；但可以分两层把「其他小程序」送进代理：
 
-做法（`src/services/envproxy.js`）：
+1. **宿主环境变量**：把 `/usr/bin/runDictPen`（`/usr/bin/miniapp` 的启动脚本，由 `guardian_run` 守着）用 `mount --bind` 换成代理版；代理版在开头读 `/userdisk/penclash/proxy_env.on`，存在就 `export http_proxy/https_proxy/all_proxy/no_proxy`（大小写都导）再 exec 原文。miniapp 及其子进程都会继承。
+2. **浏览器补丁**：内嵌 Chromium 的「伪装浏览器」小程序（如「元素周期表」，appid `8001237796221269`）**不读** `http_proxy`，必须显式传 `--proxy-server`。所以开启时会把每个 `*/a/assets/browser-runtime/pen_browser` 改名成 `pen_browser.real`，原位放 3 行包装脚本：
+   ```sh
+   #!/bin/sh
+   DIR=$(cd "$(dirname "$0")" && pwd)
+   exec "$DIR/pen_browser.real" --proxy-server=http://127.0.0.1:7890 --proxy-bypass-list="127.0.0.1;localhost;::1" "$@"
+   ```
 
-1. 把 `/usr/bin/runDictPen`（宿主 `/usr/bin/miniapp` 的启动脚本，由 `guardian_run` 守着）替换成「代理版」——用 `mount --bind` 把 `/userdisk/penclash/runDictPen.proxy` 盖上去（根文件系统是 erofs 只读，只能这么干）；
-2. 代理版在开头读 `/userdisk/penclash/proxy_env.on`（内容就是代理地址），存在则 `export http_proxy/https_proxy/all_proxy/no_proxy`（大小写都导）后再 exec 原来的内容；
-3. 环境变量只在宿主启动时读一次，所以开关必须**重启一次 UI 树**：`killall runDictPen` → `kill -9 $(pidof miniapp)` → 等 18 秒 → `miniapp_cli start <本应用>`。因为 kill 会把自己也杀掉，这段逻辑写进 `setsid nohup` 的独立脚本里执行；
-4. 关闭时顺序相反：先 `killall runDictPen`（**脚本正在执行时文件是 busy 的，必须先杀再用 umount**），再 `umount`，再删标记文件。
+实测证据（2026-12-06，同一台笔）：
 
-真机验证（2026-12-05，同一台笔）：
+- 注入后 `pen_browser` 的 `/proc/<pid>/environ` 里有 **8 条** `*_proxy`（`proxy_env_count: 8`），说明环境继承没问题；
+- 但**只**注入 env 时，在浏览器里打开网页，`core.log` 里没有任何网页域名 ⇒ Chromium 忽略了 env；
+- 换成包装脚本后，`/connections` 里立刻出现 `host=cdn.ls-jl.cn:443 inbound=DEFAULT-MIXED(7890)` ⇒ **浏览器流量确实进了 mihomo**，端到端成立。
 
-- 开启后 `/proc/mounts` 出现 `/dev/mmcblk0p12 /usr/bin/runDictPen ext4 rw`；
-- 重启后 `/proc/$(pidof miniapp)/environ` 里有 8 条 `*_proxy=`（`HTTPS_PROXY=http://127.0.0.1:7890`、`no_proxy=127.0.0.1,localhost,::1` 等），界面显示「已注入」；
-- 关闭后 `mounts` 为空、标记文件删除、`environ` 里 proxy 条数归 0，界面回「关闭」。
+开关行为（`src/services/envproxy.js`）：
 
-边界：
-- 只对**继承环境变量**的程序有效（libcurl、Chromium 等默认读 `http_proxy`）；不读环境变量的程序不受影响。
-- 仍然不是系统级代理：系统服务、框架自身的 HTTP（笔记/商店/上传日志）不会走它。
-- 打开「元素周期表」（appid `8001237796221269`，内嵌 Chromium）时它的浏览器子进程会继承这些变量；但 Chromium 只在真正打开网页时才启动，本机没有可脚本化的触摸注入，所以**「浏览器网页经代理出网」这一步我只验证到环境变量注入，未做端到端网页取证**。
+- `enable()`：写 marker → 未挂载则 `mount --bind` → `patchBrowsers(true)` → `setsid` 重启 UI（8s）→ `miniapp_cli start <本应用>`；
+- `disable()`：`patchBrowsers(false)` 还原 ELF → 删 marker → 重启 UI。**刻意不做 umount**：wrapper 是运行时读 marker 的，没 marker 就等于原版脚本；而 `umount` 在 guardian 秒级重启 runDictPen 的情况下必然 `target is busy`（踩过，脚本循环 8 次都失败）。
+- 状态显示：`on`（marker 存在）/`envHits`（miniapp environ 里 proxy 条数）/`patched`（存在几个 `pen_browser.real`），设置页显示成「已注入 · 浏览器1个」。
+
+边界与风险：
+
+- 只对**读环境变量**的程序（libcurl 等）和**打了补丁的浏览器**生效；系统服务、框架自身 HTTP（笔记/商店/上传日志）仍不走代理。
+- 补丁改的是**另一个小程序的文件**（改名 + 3 行脚本）。对方更新/自校验可能覆盖或拒绝；本机实测 `pen-launch-diag`（带两个 hash 参数）改名后仍能启动。关掉开关即原样还原，过程记录在 `/userdisk/penclash/browser_patch.log` 与 `restart_ui.log`。
+- 浏览器只有在真正打开网页时才启动，笔上没有可脚本化的触摸注入，验证靠 `core.log` + `/connections` 取证。
 

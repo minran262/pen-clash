@@ -1,9 +1,9 @@
 // runDictPen 代理版脚本（由 tools/gen-proxyenv.cjs 生成，勿手改）
 export const WRAPPER_LINES = [
   '#!/bin/sh',
-  '# runDictPen 的「代理版」：/userdisk/penclash/proxy_env.on 存在时，给 miniapp 及其子进程（Chromium 浏览器）',
+  '# runDictPen 的「代理版」：/userdisk/secondary/miniapp/data/mini_app/pkg/8001795325325330/data/proxy_env.on 存在时，给 miniapp 及其子进程（Chromium 浏览器）',
   '# 注入 http(s)_proxy 环境变量；文件内容就是代理地址（如 http://127.0.0.1:7890）。',
-  'PROXY_MARK=/userdisk/penclash/proxy_env.on',
+  'PROXY_MARK=/userdisk/secondary/miniapp/data/mini_app/pkg/8001795325325330/data/proxy_env.on',
   'if [ -f "$PROXY_MARK" ]; then',
   '  P=$(cat "$PROXY_MARK" 2>/dev/null)',
   '  if [ -z "$P" ]; then P=http://127.0.0.1:7890; fi',

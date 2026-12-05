@@ -2,7 +2,7 @@
   "name": "pen-clash",
   "appName": "PenClash",
   "appid": "8001795325325330",
-  "version": "0.2.0",
+  "version": "0.2.3",
   "icon": "icon.png",
   "quickjs": {
     "version": "20200705",

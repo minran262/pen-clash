@@ -2,11 +2,21 @@
 import { sh, q, readText, writeText, writeTextAtomic } from './shell.js';
 import { version, configs } from './api.js';
 
-export const ROOT = '/userdisk/penclash';
+// 数据目录：必须放在本 app 专属 data 下（PStore 审核：不要往 /userdisk 根写）
+export const APPID = "8001795325325330";
+export const ROOT = '/userdisk/secondary/miniapp/data/mini_app/pkg/' + APPID + '/data';
+export const LEGACY_ROOT = '/userdisk/penclash';
 export const CORE = ROOT + '/core/mihomo';
 export const CONF = ROOT + '/config.yaml';
 export const LOG = ROOT + '/core.log';
 export const PROFILES = ROOT + '/profiles';
+// 首次运行：建目录，并把旧版本写在 /userdisk/penclash 的数据搬过来
+export async function ensureRoot() {
+  sh('/bin/mkdir -p ' + q(ROOT + '/core') + ' ' + q(ROOT + '/profiles') + ' ' + q(ROOT + '/geo'));
+  sh('/bin/sh -c ' + q('[ -d ' + LEGACY_ROOT + ' ] && /bin/mv -f ' + LEGACY_ROOT + '/* ' + ROOT + '/ 2>/dev/null; /bin/rm -rf ' + LEGACY_ROOT));
+  return ROOT;
+}
+
 
 const MIXED_PORT = 7890;
 

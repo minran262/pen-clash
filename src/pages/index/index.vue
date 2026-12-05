@@ -111,10 +111,10 @@
           <div class="row">
             <text class="rowK">其他小程序走代理</text>
             <div class="grow"></div>
-            <text class="rowV">{{ envOn ? (envHits ? '已注入' : '等重启') : '关闭' }}</text>
+            <text class="rowV">{{ envOn ? (envHits ? (envPatched ? '已注入 · 浏览器' + envPatched + '个' : '已注入') : '等重启') : '关闭' }}</text>
             <text class="abtn" @click="onToggleEnvProxy">{{ envOn ? '关闭' : '开启' }}</text>
           </div>
-          <text class="hint2">把宿主的 http(s)_proxy 指向本地 {{ proxyAddr }}：走 libcurl/Chromium 的小程序（如「元素周期表」）会随之走代理。切换后本应用会重启一次 UI（约 20 秒）。系统级流量仍不接管。</text>
+          <text class="hint2">把宿主的 http(s)_proxy 指向本地 {{ proxyAddr }}，走 libcurl 的小程序会随之走代理（实测：元素周期表用的 Chromium 内核不读代理设置，无法接管）。切换时本应用会重启一次 UI（约 8 秒）。系统级流量仍不接管。</text>
           <div class="chips">
             <text class="abtn" @click="onOpenLog">查看日志</text>
             <div class="chip chipOff" @click="onRestart"><text class="chipTxt">重启核心</text></div>
@@ -140,7 +140,7 @@
 </template>
 
 <script>
-import { status, start, stop, restart, tailLog, ensureConfig, coreExists, startDownloadCore, downloadState, coreVersion, ROOT, PROFILES, startGeoDownload, geoDownloadDone } from '../../services/core.js';
+import { status, start, stop, restart, tailLog, ensureConfig, coreExists, startDownloadCore, downloadState, coreVersion, ROOT, PROFILES, startGeoDownload, geoDownloadDone, ensureRoot } from '../../services/core.js';
 // 笔上没有 emoji 字体：显示名去掉 emoji / 不可见选择符，请求仍用原始名
 function stripIcon(str) {
   var out = '';
@@ -192,6 +192,7 @@ export default {
       current: '',
       envOn: false,
       envHits: 0,
+      envPatched: 0,
       envBusy: false,
       proxyAddr: '127.0.0.1:7890',
       currentRaw: '',
@@ -226,7 +227,17 @@ export default {
   },
   mounted() {
     console.warn('PC page mount');
-    this.boot();
+
+    var _self0 = this;
+    ensureRoot()
+      .then(function (r) {
+        console.warn('PC dataroot ' + r);
+        _self0.boot();
+      })
+      .catch(function (e) {
+        console.warn('PC dataroot err ' + e);
+        _self0.boot();
+      });
 
   },
   onHide() {
@@ -724,7 +735,8 @@ export default {
       return envState().then(function (st) {
         self.envOn = st.on;
         self.envHits = st.envHits;
-        console.warn('PC envproxy on=' + st.on + ' mounted=' + st.mounted + ' hits=' + st.envHits);
+      self.envPatched = st.patched || 0;
+        console.warn('PC envproxy on=' + st.on + ' mounted=' + st.mounted + ' hits=' + st.envHits + ' browsers=' + (st.patched || 0));
       });
     },
     onToggleEnvProxy() {
@@ -999,12 +1011,12 @@ export default {
 .chip{flex-grow:0;flex-shrink:0;}
 .chipAct{width:12vw;}
 .actTxt{width:9.6vw;text-align:center;line-height:4.6vw;}
-.abtn{width:16vw;height:6.4vw;line-height:6.4vw;text-align:center;font-size:1.65vw;color:#04121a;background-color:#22d3ee;border-radius:3.2vw;margin-left:0.8vw;margin-bottom:0.6vh;}
+.abtn{width:14vw;height:6.4vw;line-height:6.4vw;text-align:center;font-size:1.65vw;color:#04121a;background-color:#22d3ee;border-radius:3.2vw;margin-left:0.8vw;margin-bottom:0.6vh;}
 .abtn2{width:14vw;height:6.4vw;line-height:6.4vw;text-align:center;font-size:1.65vw;color:#e9ecf0;background-color:#1c1f26;border-radius:3.2vw;margin-left:0.8vw;margin-bottom:0.6vh;}
 .dlBar{flex-direction:row;align-items:center;background-color:#2a1f12;border-radius:1vw;padding:0.7vw 1.2vw;margin-bottom:0.8vh;}
 .dlTxt{font-size:1.35vw;color:#f6d365;}
 .hint2{font-size:1.35vw;line-height:1.9vw;color:#8b9199;margin-top:0.4vh;margin-bottom:1vh;padding-left:0.4vw;padding-right:0.4vw;}
 .gscroll{height:6.6vw;}
 .grow-row{flex-direction:row;align-items:center;padding-bottom:0.4vh;}
-.abtnNarrow{width:12vw;margin-left:1vw;}
+.abtnNarrow{width:11vw;margin-left:1vw;}
 </style>
