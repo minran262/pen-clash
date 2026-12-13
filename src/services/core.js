@@ -143,12 +143,17 @@ export async function geoState() {
 export function startGeoDownload() {
   ensureDirs();
   sh('/bin/mkdir -p ' + q(ROOT + '/geo'));
+  // 注意：不能把 inner 命令再套一层 sh -c '…'（单引号在 q() 里会互相打架），
+  // 改成把脚本落盘再 setsid 执行。
   const lines = GEO_FILES.map(function (f) {
-    return '/bin/curl -sSL --connect-timeout 10 --max-time 900 --retry 2 -o ' + ROOT + '/' + f.name + ' ' + f.url;
-  }).join('; ');
-  const inner = lines + '; /bin/echo 0 > ' + GEO_RC;
+    return '/bin/curl -sSL --connect-timeout 10 --max-time 900 --retry 2 -o ' + q(ROOT + '/' + f.name) + ' ' + q(f.url);
+  });
+  const script = ['#!/bin/sh'].concat(lines).concat(['/bin/echo 0 > ' + q(GEO_RC)]).join('\n') + '\n';
+  const sp = ROOT + '/geo_dl.sh';
+  writeTextAtomic(sp, script);
+  sh('/bin/chmod 755 ' + q(sp));
   sh('/bin/rm -f ' + q(GEO_RC));
-  return sh('/bin/sh -c ' + q('setsid nohup /bin/sh -c ' + q(inner) + ' > ' + GEO_LOG + ' 2>&1 &'));
+  return sh('/bin/sh -c ' + q('setsid nohup /bin/sh ' + q(sp) + ' > ' + q(GEO_LOG) + ' 2>&1 &'));
 }
 
 export async function geoDownloadDone() {

@@ -44,10 +44,9 @@
         <!-- 元素周期表 / Chromium 手动代理教程 -->
         <div class="tip">
           <text class="tipTitle">元素周期表浏览器怎么走这里</text>
-          <text class="tipLine">1. 元素周期表 → 设置 → 网络与代理 → 手动代理</text>
-          <text class="tipLine">2. 地址填 127.0.0.1，端口 7890，保存后回网页刷新</text>
-          <text class="tipLine">3. 若提示「出口 IP 查不到」，通常也能正常上网</text>
-          <text class="tipNote">前提：上方核心处于运行中。只代理这个浏览器，不影响系统其它程序。</text>
+          <text class="tipLine">填 http://127.0.0.1:7890 ，回网页刷新</text>
+          <text class="tipLine">位置：设置 → 网络与代理 → 手动代理</text>
+          <text class="tipNote">提示「出口 IP 查不到」通常也能用；前提是核心运行中，只代理该浏览器。</text>
         </div>
 
         <div class="kv">
@@ -133,12 +132,7 @@
           <div class="grow"></div>
           <text class="btnGhost" @click="onRestart">重启</text>
           <text class="btnGhost" @click="onClearConn">清空连接</text>
-        </div>
-
-        <div class="row">
-          <text class="rowK">诊断</text>
-          <div class="grow"></div>
-          <text class="btnGhost" @click="onOpenLog">查看日志</text>
+          <text class="btnGhost" @click="onOpenLog">日志</text>
         </div>
       </div>
 
@@ -168,7 +162,7 @@
 <script>
 import { status, start, stop, restart, tailLog, ensureConfig, coreExists, startDownloadCore, downloadState, coreVersion, ROOT, PROFILES, startGeoDownload, geoDownloadDone, ensureRoot } from '../../services/core.js';
 import { proxies, selectProxy, delay, configs, setMode, connections, closeAllConnections } from '../../services/api.js';
-import { fetchProfile, listProfiles, activateFile, scanLocal, importLocal } from '../../services/sub.js';
+import { fetchProfile, listProfiles, activateFile, scanLocal, importLocalCopy } from '../../services/sub.js';
 import { readText, writeTextAtomic, sh, q } from '../../services/shell.js';
 import { InputSession } from '../../services/input.js';
 import icLogo from '../../assets/logo.png';
@@ -270,6 +264,12 @@ export default {
   },
   mounted() {
     console.warn('PC page mount');
+
+
+
+
+
+
 
 
 
@@ -502,9 +502,20 @@ export default {
             self.coreOk = true;
             self.note = '核心已就绪';
             console.warn('PC core ready size=' + st.size);
-            return coreVersion().then(function (v) {
-              if (v) self.note = '核心已就绪 ' + v;
-            });
+            return coreVersion()
+              .then(function (v) {
+                if (v) self.note = '核心已就绪 ' + v;
+              })
+              .then(function () {
+                // 新用户是「先导入配置、再下内核」：下完自动启动并继续启用
+                var pending = self._pendingActivate;
+                if (!pending) return null;
+                self._pendingActivate = null;
+                console.warn('PC core ready -> auto start for ' + pending);
+                // 交给 activateProfile 自己完成「启动核心 → 启用配置」
+                self.activateProfile(pending, false);
+                return null;
+              });
           }
           if (st.done) {
             self.busy = false;
@@ -604,6 +615,43 @@ export default {
       var file = String(name || '');
       if (!/\.(ya?ml|conf)$/.test(file)) file = file + '.yaml';
       var path = PROFILES + '/' + file;
+      // 新用户第一次导入时：内核还没下载 / 还没启动，先把这两步补上再启用
+      if (!this.coreOk) {
+        this.view = 'home';
+        this._pendingActivate = file;
+        this.note = '先下载内核（约 20MB），完成后会自动启动并启用';
+        this.onDownloadCore();
+        return;
+      }
+      if (!this.running) {
+        if (this._starting) return;
+        this._starting = true;
+        this.note = '启动核心…';
+        console.warn('PC auto start for ' + file);
+        start(); // 这个接口是同步的（返回 {ok}），不能当 Promise 用
+        var tries = 0;
+        var wait = function () {
+          tries += 1;
+          status().then(function (st) {
+            if (st && st.running) {
+              self._starting = false;
+              self.running = true;
+              self.pid = st.pid || self.pid;
+              self.note = '已启动，正在启用 ' + file;
+              self.activateProfile(file, true);
+              return;
+            }
+            if (tries > 20) {
+              self._starting = false;
+              self.note = '核心没起来：先点右上角「启动」再启用配置';
+              return;
+            }
+            setTimeout(wait, 400);
+          });
+        };
+        setTimeout(wait, 600);
+        return;
+      }
       this.note = '正在启用 ' + file + '…';
       activateFile(path, file).then(function (r) {
         console.warn('PC activate ' + file + ' ok=' + r.ok + ' status=' + r.status + ' needGeo=' + r.needGeo + ' geoHint=' + r.geoHint + ' msg=' + (r.message || ''));
@@ -696,7 +744,10 @@ export default {
       var m = s2.match(/^https?:\/\/([^\/]+)/);
       if (m) host = m[1].replace(/[^0-9A-Za-z.-]/g, '');
       var d = new Date();
-      var stamp = String(d.getMonth() + 1) + String(d.getDate()) + '-' + String(d.getHours()) + String(d.getMinutes());
+      var pad = function (n) {
+        return n < 10 ? '0' + n : String(n);
+      };
+      var stamp = pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes());
       return (host || 'sub') + '-' + stamp;
     },
     onOpenLog() {
@@ -719,6 +770,9 @@ export default {
           }
           self.logLines = out.slice(-80);
           console.warn('PC log lines=' + self.logLines.length);
+          if (!self.logLines.length) {
+            self.logLines = ['（暂无日志）先点右上角「启动」，核心起来后这里会有输出。'];
+          }
         })
         .catch(function () {
           self.logLines = ['（读取日志失败）'];
@@ -765,20 +819,28 @@ export default {
     },
     onImportLocal(file) {
       var self = this;
+      if (this.importing) return;
+      this.importing = true;
       this.note = '导入中…';
       console.warn('PC local import ' + file);
-      importLocal(file)
+      importLocalCopy(file)
         .then(function (r) {
-          console.warn('PC local import done ok=' + r.ok + ' msg=' + (r.message || ''));
+          console.warn('PC local copy done ok=' + r.ok + ' name=' + (r.name || '') + ' msg=' + (r.message || ''));
           if (!r.ok) {
             self.note = '导入失败：' + (r.message || '');
-            return;
+            return null;
           }
-          self.note = '已导入 ' + (r.name || '') + ' 并启用';
-          self.onShowProfiles();
+          self.note = '已导入 ' + r.name;
+          self.loadProfiles();
+          // 交给 activateProfile：它会处理缺 GeoIP（首次使用要下 ~22MB 地理库）与启用失败提示
+          self.activateProfile(r.name);
+          return null;
         })
         .catch(function (e) {
           self.note = '导入失败：' + ((e && e.message) || e);
+        })
+        .then(function () {
+          self.importing = false;
         });
     },
     animIn(view) {
@@ -875,7 +937,7 @@ export default {
 }
 .tab {
   flex: 1;
-  height: 4.9vw;
+  height: 4.6vw;
   line-height: 4.9vw;
   text-align: center;
   font-size: 1.7vw;
@@ -1243,7 +1305,7 @@ export default {
   color: #ffffff;
 }
 .logBody {
-  flex: 1;
+  height: 86vh;
   padding-left: 1.6vw;
   padding-right: 1.6vw;
 }

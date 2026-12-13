@@ -167,9 +167,9 @@ export async function scanLocal() {
     });
 }
 
-export async function importLocal(file) {
+// 只把本地文件复制进 profiles（同名自动加序号），不启用；返回 { ok, name }
+export async function importLocalCopy(file) {
   const base = String(file).split('/').pop().replace(/\.[^.]+$/, '');
-  // 同名不覆盖：找第一个可用的 <base>.yaml / <base>-2.yaml …
   let name = base + '.yaml';
   let n = 1;
   while (await exists(PROFILES + '/' + name)) {
@@ -184,7 +184,13 @@ export async function importLocal(file) {
   sh('/bin/rm -f ' + q(out));
   const rc = (t.trim().split(/\n/).pop() || '').trim();
   if (rc !== '0') return { ok: false, message: '复制失败 rc=' + rc };
-  const r = await activateFile(dest, name);
-  r.name = name;
+  return { ok: true, name: name, path: dest };
+}
+
+export async function importLocal(file) {
+  const c = await importLocalCopy(file);
+  if (!c.ok) return c;
+  const r = await activateFile(c.path, c.name);
+  r.name = c.name;
   return r;
 }
