@@ -2,7 +2,7 @@
 //
 // 注意：订阅可能有几百 KB，**不要**把正文读进 JS（readText 有上限且会截断），
 // 全部步骤走设备自带 shell 工具（curl / grep / cat）在文件层面完成。
-import { sh, q, readText, writeTextAtomic } from './shell.js';
+import { sh, q, readText, writeTextAtomic, exists, statSize } from './shell.js';
 import { CONF, PROFILES, ROOT, geoState } from './core.js';
 import { loadConfig } from './api.js';
 
@@ -69,13 +69,16 @@ export async function activateFile(rawPath, name) {
   writeTextAtomic(headerPath, HEADER);
 
   // 去掉订阅里的受管顶层键
-  sh('/bin/grep -v -E ' + q(MANAGED_RE) + ' ' + q(rawPath) + ' > ' + q(bodyPath) + ' 2>/dev/null');
+  const rGrep = sh('/bin/grep -v -E ' + q(MANAGED_RE) + ' ' + q(rawPath) + ' > ' + q(bodyPath) + ' 2>/dev/null');
   // 拼成最终配置
-  sh('/bin/cat ' + q(headerPath) + ' ' + q(bodyPath) + ' > ' + q(CONF));
+  const rCat = sh('/bin/cat ' + q(headerPath) + ' ' + q(bodyPath) + ' > ' + q(CONF));
+  const szBody = await statSize(bodyPath);
+  const szConf = await statSize(CONF);
+  console.warn('PC act grep ok=' + (rGrep && rGrep.ok) + ' cat ok=' + (rCat && rCat.ok) + ' body=' + szBody + ' conf=' + szConf);
   sh('/bin/rm -f ' + q(headerPath) + ' ' + q(bodyPath));
 
   if (!(await looksLikeClash(CONF))) {
-    return { ok: false, status: 0, message: '配置里没有 proxies，无法启用' };
+    return { ok: false, status: 0, message: '配置里没有 proxies（body=' + szBody + ' conf=' + szConf + '）' };
   }
 
   // GEOIP 规则需要本地 GeoIP.dat：内核自己去下载会走当前代理组（可能是死节点）而失败，
@@ -166,7 +169,13 @@ export async function scanLocal() {
 
 export async function importLocal(file) {
   const base = String(file).split('/').pop().replace(/\.[^.]+$/, '');
-  const name = base + '.yaml';
+  // 同名不覆盖：找第一个可用的 <base>.yaml / <base>-2.yaml …
+  let name = base + '.yaml';
+  let n = 1;
+  while (await exists(PROFILES + '/' + name)) {
+    n += 1;
+    name = base + '-' + n + '.yaml';
+  }
   const dest = PROFILES + '/' + name;
   const out = PROFILES + '/.cp.txt';
   sh('/bin/rm -f ' + q(out));
@@ -175,5 +184,7 @@ export async function importLocal(file) {
   sh('/bin/rm -f ' + q(out));
   const rc = (t.trim().split(/\n/).pop() || '').trim();
   if (rc !== '0') return { ok: false, message: '复制失败 rc=' + rc };
-  return activateFile(dest, name);
+  const r = await activateFile(dest, name);
+  r.name = name;
+  return r;
 }

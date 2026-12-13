@@ -1,139 +1,165 @@
 <template>
   <div class="page">
+    <!-- 顶栏 -->
     <div class="head">
-      <image class="logo" :src="ic.logo" :width="N.logo" :height="N.logo"></image>
+      <image class="logo" :src="ic.logo"></image>
       <text class="title">PenClash</text>
-      <text class="sub">{{ running ? '运行中 · ' + version : '未运行' }}</text>
+      <text class="sub">{{ running ? '运行中 · ' + (version || '—') : '未运行' }}</text>
       <div class="grow"></div>
-      <div class="pillBtn" :class="running ? 'pillOn' : 'pillOff'" @click="onToggleRun">
-        <text class="pillTxt">{{ running ? '停止' : '启动' }}</text>
-      </div>
+      <text class="pill" :class="running ? 'pillOn' : 'pillOff'" @click="onToggleRun">{{ busy ? '…' : (running ? '停止' : '启动') }}</text>
     </div>
 
+    <!-- 分段导航 -->
     <div class="tabs">
-      <div class="tab" :class="view === 'home' ? 'tabOn' : 'tabOff'" @click="setView('home')"><text class="tabTxt">概览</text></div>
-      <div class="tab" :class="view === 'nodes' ? 'tabOn' : 'tabOff'" @click="setView('nodes')"><text class="tabTxt">节点</text></div>
-      <div class="tab" :class="view === 'subs' ? 'tabOn' : 'tabOff'" @click="setView('subs')"><text class="tabTxt">订阅</text></div>
-      <div class="tab" :class="view === 'settings' ? 'tabOn' : 'tabOff'" @click="setView('settings')"><text class="tabTxt">设置</text></div>
-      <div class="grow"></div>
-      <text class="noteTxt">{{ note }}</text>
-      <text v-if="view === 'nodes'" class="abtn abtnNarrow" @click="testAll">{{ testing ? '测速中' : '全部测速' }}</text>
+      <text class="tab" :class="view === 'home' ? 'tabOn' : 'tabOff'" @click="setView('home')">概览</text>
+      <text class="tab" :class="view === 'nodes' ? 'tabOn' : 'tabOff'" @click="setView('nodes')">节点</text>
+      <text class="tab" :class="view === 'subs' ? 'tabOn' : 'tabOff'" @click="setView('subs')">订阅</text>
+      <text class="tab" :class="view === 'settings' ? 'tabOn' : 'tabOff'" @click="setView('settings')">设置</text>
     </div>
 
-    <scroller class="body">
-      <div class="bodyIn">
-        <!-- 概览 -->
-        <div v-if="view === 'home'">
-          <div v-if="!coreOk" class="dlBar">
-            <text class="dlTxt">还没下载核心（mihomo，约 20MB 压缩包）</text>
-            <div class="grow"></div>
-            <text class="abtn" @click="onDownloadCore">下载核心</text>
+    <!-- 内容 -->
+    <scroller class="body" scroll-direction="vertical">
+      <!-- 概览 -->
+      <div v-if="view === 'home'" class="pane" :style="{ opacity: an.home, transform: 'translateY(' + ty.home + 'vw)' }">
+        <div v-if="!coreOk" class="warnBar">
+          <text class="warnTxt">还没有 mihomo 内核（约 20MB 压缩包），先下载才能启动</text>
+          <text class="btnWarn" @click="onDownloadCore">{{ busy ? '下载中…' : '下载核心' }}</text>
+        </div>
+
+        <div class="stats">
+          <div class="stat">
+            <text class="statK">状态{{ running ? ' · PID ' + pid : '' }}</text>
+            <text class="statV">{{ running ? '运行中' : '未运行' }}</text>
           </div>
-          <div class="cards">
-            <div class="card">
-              <text class="k">状态</text>
-              <text class="v">{{ running ? '核心运行中' : '核心未运行' }}</text>
-              <text class="hint">{{ running ? 'PID ' + pid : '点右上角「启动」' }}</text>
-            </div>
-            <div class="card">
-              <text class="k">模式</text>
-              <text class="v">{{ modeText }}</text>
-              <text class="hint">规则 / 全局 / 直连</text>
-            </div>
-            <div class="card">
-              <text class="k">流量</text>
-              <text class="v">↓ {{ downSpeed }}  ↑ {{ upSpeed }}</text>
-              <text class="hint">连接 {{ connCount }} 条</text>
-            </div>
+          <div class="stat">
+            <text class="statK">模式</text>
+            <text class="statV">{{ modeText }}</text>
           </div>
-          <div class="row">
-            <text class="rowK">当前节点</text>
-            <text class="rowV">{{ current }}</text>
-          </div>
-          <div class="row">
-            <text class="rowK">本地代理</text>
-            <text class="rowV">127.0.0.1:7890（HTTP/SOCKS）· 7891 SOCKS</text>
+          <div class="stat">
+            <text class="statK">连接 {{ connCount }} 条</text>
+            <text class="statV">↓{{ downSpeed }} ↑{{ upSpeed }}</text>
           </div>
         </div>
 
-        <!-- 节点 -->
-        <div v-if="view === 'nodes'">
-          <scroller class="gscroll" scroll-direction="horizontal">
-            <div class="grow-row">
-              <div v-for="(g, gi) in groups" :key="gi" class="chip" :class="gi === groupIdx ? 'chipOn' : 'chipOff'" @click="pickGroup(gi)">
-                <text class="chipTxt">{{ g.name }}</text>
-              </div>
+        <!-- 元素周期表 / Chromium 手动代理教程 -->
+        <div class="tip">
+          <text class="tipTitle">元素周期表浏览器怎么走这里</text>
+          <text class="tipLine">1. 元素周期表 → 设置 → 网络与代理 → 手动代理</text>
+          <text class="tipLine">2. 地址填 127.0.0.1，端口 7890，保存后回网页刷新</text>
+          <text class="tipLine">3. 若提示「出口 IP 查不到」，通常也能正常上网</text>
+          <text class="tipNote">前提：上方核心处于运行中。只代理这个浏览器，不影响系统其它程序。</text>
+        </div>
+
+        <div class="kv">
+          <text class="kvK">当前节点</text>
+          <text class="kvV">{{ current || '—' }}</text>
+        </div>
+        <div class="kv">
+          <text class="kvK">本地代理</text>
+          <text class="kvV">127.0.0.1:7890 · 7891(SOCKS)</text>
+        </div>
+      </div>
+
+      <!-- 节点 -->
+      <div v-if="view === 'nodes'" class="pane" :style="{ opacity: an.nodes, transform: 'translateY(' + ty.nodes + 'vw)' }">
+        <div class="chipsWrap">
+          <scroller class="chips" scroll-direction="horizontal">
+            <div class="chipsRow">
+              <text v-for="(g, gi) in groups" :key="'g' + gi" class="chip" :class="gi === groupIdx ? 'chipOn' : 'chipOff'" @click="pickGroup(gi)">{{ g.name }}</text>
             </div>
           </scroller>
-          <div v-for="(n, ni) in nodes" :key="ni" class="nodeRow" @click="pickNode(n.raw)">
-            <text class="nodeName" :class="n.raw === currentRaw ? 'nodeOn' : 'nodeOff'">{{ n.name }}</text>
-            <div class="grow"></div>
-            <text class="nodeDelay" :class="delayClass(n.delay)">{{ delayText(n.delay) }}</text>
-          </div>
-          <text v-if="!nodes.length" class="empty">还没有节点：先去「订阅」加一条订阅链接</text>
+          <text class="btnNarrow" @click="testAll">{{ testing ? '测速中' : '全部测速' }}</text>
         </div>
 
-        <!-- 订阅 -->
-        <div v-if="view === 'subs'">
-          <div class="chips">
-            <text class="abtn" @click="onAddSub">添加订阅</text>
-            <text class="abtn" @click="onUpdateSub">更新当前</text>
-            <text class="abtn2" @click="onShowProfiles">刷新列表</text>
-            <text class="abtn2" @click="onScanLocal">{{ localBusy ? '扫描中' : '导入文件' }}</text>
+        <div v-for="(n, ni) in nodes" :key="'n' + ni" class="node" :class="n.raw === currentRaw ? 'nodeOn' : 'nodeOff'" @click="pickNode(n.raw)">
+          <text class="nodeName">{{ n.name }}</text>
+          <div class="grow"></div>
+          <text class="nodeDelay" :class="delayClass(n.delay)">{{ delayText(n.delay) }}</text>
+        </div>
+        <text v-if="!nodes.length" class="empty">{{ running ? '还没有节点，先在订阅里启用一个配置' : '先启动核心' }}</text>
+      </div>
+
+      <!-- 订阅 -->
+      <div v-if="view === 'subs'" class="pane" :style="{ opacity: an.subs, transform: 'translateY(' + ty.subs + 'vw)' }">
+        <div class="urlRow">
+          <div class="urlBox" @click="onEditUrl">
+            <text class="urlTxt" :class="urlInput ? 'urlHave' : 'urlEmpty'">{{ urlInput || '点这里输入订阅链接（https://…）' }}</text>
           </div>
-          <div v-for="(p, pi) in profiles" :key="pi" class="nodeRow">
-            <text class="nodeName nodeOff">{{ p }}</text>
-            <div class="grow"></div>
-            <div class="miniBtn" @click="onUseProfile(p)"><text class="miniTxt">启用</text></div>
-          </div>
-          <text v-if="!profiles.length" class="empty">还没有订阅。可以「添加订阅」粘贴链接，或把 yaml 放到 /userdisk/Favorite 后点「导入文件」。</text>
-          <div v-for="(f, fi) in localFiles" :key="'f' + fi" class="nodeRow">
-            <text class="nodeName nodeOff">{{ f }}</text>
-            <div class="grow"></div>
-            <div class="miniBtn" @click="onImportLocal(f)"><text class="miniTxt">导入</text></div>
-          </div>
-          <text v-if="localFiles.length" class="empty">上面来自 {{ localDir }}（点右侧「导入」即复制到订阅目录并启用）</text>
+          <text class="btn" @click="onImportUrl">{{ importing ? '导入中' : '导入' }}</text>
         </div>
 
-        <!-- 设置 -->
-        <div v-if="view === 'settings'">
-          <div class="row">
-            <text class="rowK">运行模式</text>
-            <div class="grow"></div>
-            <div class="miniBtn" :class="mode === 'rule' ? 'miniOn' : 'miniOff'" @click="setMode2('rule')"><text class="miniTxt">规则</text></div>
-            <div class="miniBtn" :class="mode === 'global' ? 'miniOn' : 'miniOff'" @click="setMode2('global')"><text class="miniTxt">全局</text></div>
-            <div class="miniBtn" :class="mode === 'direct' ? 'miniOn' : 'miniOff'" @click="setMode2('direct')"><text class="miniTxt">直连</text></div>
+        <div class="subHead">
+          <text class="subTitle">已导入配置（{{ profiles.length }}）</text>
+          <div class="grow"></div>
+          <text class="btnGhost" @click="onShowProfiles">刷新</text>
+        </div>
+        <div v-for="(p, pi) in profiles" :key="'p' + pi" class="subRow">
+          <text class="subName">{{ p }}</text>
+          <div class="grow"></div>
+          <text class="btnGhost" @click="onDelProfile(p)">删除</text>
+          <text class="btnSmall" @click="onUseProfile(p)">启用</text>
+        </div>
+        <text v-if="!profiles.length" class="empty">还没有配置：上面粘贴链接导入，或从下面本地文件导入</text>
+
+        <div class="subHead">
+          <text class="subTitle">本地文件（{{ localFiles.length }}）</text>
+          <div class="grow"></div>
+          <text class="btnGhost" @click="onScanLocal">{{ localBusy ? '扫描中…' : '重新扫描' }}</text>
+        </div>
+        <div v-for="(f, fi) in localFiles" :key="'f' + fi" class="subRow">
+          <div class="fileCol">
+            <text class="fileName">{{ f.name }}</text>
+            <text class="fileDir">{{ f.dir }}</text>
           </div>
-          <div class="row">
-            <text class="rowK">核心</text>
-            <text class="rowV">{{ version || '未运行' }}</text>
-          </div>
-          <div class="row">
-            <text class="rowK">其他小程序走代理</text>
-            <div class="grow"></div>
-            <text class="rowV">{{ envOn ? (envHits ? (envPatched ? '已注入 · 浏览器' + envPatched + '个' : '已注入') : '等重启') : '关闭' }}</text>
-            <text class="abtn" @click="onToggleEnvProxy">{{ envOn ? '关闭' : '开启' }}</text>
-          </div>
-          <text class="hint2">把宿主的 http(s)_proxy 指向本地 {{ proxyAddr }}，走 libcurl 的小程序会随之走代理（实测：元素周期表用的 Chromium 内核不读代理设置，无法接管）。切换时本应用会重启一次 UI（约 8 秒）。系统级流量仍不接管。</text>
-          <div class="chips">
-            <text class="abtn" @click="onOpenLog">查看日志</text>
-            <div class="chip chipOff" @click="onRestart"><text class="chipTxt">重启核心</text></div>
-            <div class="chip chipOff" @click="onClearConn"><text class="chipTxt">清空连接</text></div>
-          </div>
+          <div class="grow"></div>
+          <text class="btnSmall" @click="onImportLocal(f.path)">导入</text>
+        </div>
+        <text v-if="!localFiles.length" class="empty">把 .yaml / .yml / .conf 放到 /userdisk/Favorite 下，再点「重新扫描」</text>
+      </div>
+
+      <!-- 设置 -->
+      <div v-if="view === 'settings'" class="pane" :style="{ opacity: an.settings, transform: 'translateY(' + ty.settings + 'vw)' }">
+        <div class="row">
+          <text class="rowK">运行模式</text>
+          <div class="grow"></div>
+          <text class="seg" :class="mode === 'rule' ? 'segOn' : 'segOff'" @click="setMode2('rule')">规则</text>
+          <text class="seg" :class="mode === 'global' ? 'segOn' : 'segOff'" @click="setMode2('global')">全局</text>
+          <text class="seg" :class="mode === 'direct' ? 'segOn' : 'segOff'" @click="setMode2('direct')">直连</text>
+        </div>
+
+        <div class="row">
+          <text class="rowK">核心</text>
+          <text class="rowV">{{ version || '未运行' }}</text>
+          <div class="grow"></div>
+          <text class="btnGhost" @click="onRestart">重启</text>
+          <text class="btnGhost" @click="onClearConn">清空连接</text>
+        </div>
+
+        <div class="row">
+          <text class="rowK">诊断</text>
+          <div class="grow"></div>
+          <text class="btnGhost" @click="onOpenLog">查看日志</text>
         </div>
       </div>
+
+      <div class="footSpace"></div>
     </scroller>
+
+    <!-- 底部提示 -->
+    <div v-if="note" class="toast">
+      <text class="toastTxt">{{ note }}</text>
+    </div>
 
     <!-- 日志浮层 -->
     <div v-if="logOpen" class="logWrap">
       <div class="logHead">
-        <text class="logTitle">核心日志</text>
+        <text class="logTitle">运行日志</text>
         <div class="grow"></div>
-        <div class="miniBtn miniOff" @click="loadLog"><text class="miniTxt">刷新</text></div>
-        <div class="miniBtn miniOff" @click="closeLog"><text class="miniTxt">关闭</text></div>
+        <text class="btnGhost" @click="loadLog">刷新</text>
+        <text class="btnGhost" @click="closeLog">关闭</text>
       </div>
-      <scroller class="logScroll">
-        <text class="logTxt">{{ logText }}</text>
+      <scroller class="logBody" scroll-direction="vertical">
+        <text v-for="(l, li) in logLines" :key="'l' + li" class="logLine">{{ l }}</text>
       </scroller>
     </div>
   </div>
@@ -141,7 +167,24 @@
 
 <script>
 import { status, start, stop, restart, tailLog, ensureConfig, coreExists, startDownloadCore, downloadState, coreVersion, ROOT, PROFILES, startGeoDownload, geoDownloadDone, ensureRoot } from '../../services/core.js';
-// 笔上没有 emoji 字体：显示名去掉 emoji / 不可见选择符，请求仍用原始名
+import { proxies, selectProxy, delay, configs, setMode, connections, closeAllConnections } from '../../services/api.js';
+import { fetchProfile, listProfiles, activateFile, scanLocal, importLocal } from '../../services/sub.js';
+import { readText, writeTextAtomic, sh, q } from '../../services/shell.js';
+import { InputSession } from '../../services/input.js';
+import icLogo from '../../assets/logo.png';
+
+const SUB_FILE = ROOT + '/subs.json';
+
+function screenW() {
+  try {
+    if (typeof WXEnvironment !== 'undefined' && WXEnvironment && WXEnvironment.deviceWidth > 0) {
+      return Number(WXEnvironment.deviceWidth);
+    }
+  } catch (e) {}
+  return 960;
+}
+
+// 笔上没有 emoji 字体：显示名去掉 emoji / 不可见符号，请求仍用原始名
 function stripIcon(str) {
   var out = '';
   var s2 = String(str || '');
@@ -156,22 +199,19 @@ function stripIcon(str) {
   return out.replace(/^\s+/, '').replace(/\s+$/, '');
 }
 
-import { proxies, selectProxy, delay, configs, setMode, connections, closeAllConnections, loadConfig } from '../../services/api.js';
-import { fetchProfile, listProfiles, activateFile, scanLocal, importLocal } from '../../services/sub.js';
-import { state as envState, enable as envEnable, disable as envDisable } from '../../services/envproxy.js';
-import { readText, writeTextAtomic } from '../../services/shell.js';
-import { InputSession } from '../../services/input.js';
-import icLogo from '../../assets/logo.png';
+function baseName(p) {
+  var s2 = String(p || '');
+  var i = s2.lastIndexOf('/');
+  var n = i >= 0 ? s2.slice(i + 1) : s2;
+  var d = n.lastIndexOf('/');
+  var only = d >= 0 ? n.slice(d + 1) : n;
+  return only.replace(/\.[^.]+$/, '');
+}
 
-const SUB_FILE = ROOT + '/subs.json';
-
-function screenW() {
-  try {
-    if (typeof WXEnvironment !== 'undefined' && WXEnvironment && WXEnvironment.deviceWidth > 0) {
-      return Number(WXEnvironment.deviceWidth);
-    }
-  } catch (e) {}
-  return 960;
+function dirName(p) {
+  var s2 = String(p || '');
+  var i = s2.lastIndexOf('/');
+  return i > 0 ? s2.slice(0, i) : '';
 }
 
 export default {
@@ -190,33 +230,26 @@ export default {
       groupIdx: 0,
       nodes: [],
       current: '',
-      envOn: false,
-      envHits: 0,
-      envPatched: 0,
-      envBusy: false,
-      proxyAddr: '127.0.0.1:7890',
       currentRaw: '',
       testing: false,
       profiles: [],
       localFiles: [],
       localBusy: false,
-      localDir: '/userdisk/Favorite',
+      importing: false,
+      urlInput: '',
       logOpen: false,
-      logText: '',
+      logLines: [],
       note: '',
       lastDown: 0,
       lastUp: 0,
       lastTs: 0,
       busy: false,
       coreOk: true,
-      coreMsg: 0
+      an: { home: 1, nodes: 1, subs: 1, settings: 1 },
+      ty: { home: 0, nodes: 0, subs: 0, settings: 0 }
     };
   },
   computed: {
-    N() {
-      const sw = screenW();
-      return { logo: Math.round(sw * 0.042) };
-    },
     modeText() {
       var m = this.mode || '';
       if (m === 'rule') return '规则';
@@ -225,8 +258,24 @@ export default {
       return m || '—';
     }
   },
+  watch: {
+    note(v) {
+      var self = this;
+      if (this._nt) clearTimeout(this._nt);
+      if (!v) return;
+      this._nt = setTimeout(function () {
+        self.note = '';
+      }, 2600);
+    }
+  },
   mounted() {
     console.warn('PC page mount');
+
+
+
+
+
+
 
     var _self0 = this;
     ensureRoot()
@@ -238,7 +287,6 @@ export default {
         console.warn('PC dataroot err ' + e);
         _self0.boot();
       });
-
   },
   onHide() {
     this.stopTimer();
@@ -249,19 +297,17 @@ export default {
   },
   onUnload() {
     this.stopTimer();
+    try {
+      if (this._input) this._input.dispose();
+    } catch (e) {}
   },
   methods: {
-    disposeInput() {
-      try {
-        if (this._input) this._input.dispose();
-      } catch (e) {}
-    },
     boot() {
       var self = this;
       coreExists()
         .then(function (has) {
           self.coreOk = has;
-          if (!has) self.note = '未检测到核心，点「下载核心」';
+          if (!has) self.note = '未检测到核心，先点「下载核心」';
           return ensureConfig();
         })
         .then(function () {
@@ -269,6 +315,7 @@ export default {
         })
         .then(function () {
           self.loadProfiles();
+          self.onScanLocal();
         })
         .catch(function (e) {
           console.warn('PC boot err ' + ((e && e.message) || e));
@@ -317,14 +364,7 @@ export default {
         Object.keys(all).forEach(function (k) {
           var p = all[k];
           if (p && p.all && p.all.length) {
-            var item = {
-              name: stripIcon(k),
-              raw: k,
-              now: stripIcon(p.now || ''),
-              type: p.type || '',
-              nodes: p.all.slice(0)
-            };
-            // GLOBAL 是框架内置的全量组，放最后，避免默认选中它导致「当前节点 = DIRECT」
+            var item = { name: stripIcon(k), raw: k, now: stripIcon(p.now || ''), type: p.type || '', nodes: p.all.slice(0) };
             if (k === 'GLOBAL') glob = item;
             else gs.push(item);
           }
@@ -551,23 +591,33 @@ export default {
     onUseProfile(name) {
       this.activateProfile(name);
     },
+    onDelProfile(name) {
+      var self = this;
+      console.warn('PC del profile ' + name);
+      sh('/bin/rm -f ' + q(PROFILES + '/' + name) + ' ' + q(PROFILES + '/' + name + '.url'));
+      self.note = '已删除 ' + name;
+      self.loadProfiles();
+    },
     activateProfile(name, retried) {
       var self = this;
-      var path = PROFILES + '/' + name;
-      this.note = '正在启用 ' + name + '…';
-      activateFile(path, name).then(function (r) {
-        console.warn('PC activate ' + name + ' ok=' + r.ok + ' status=' + r.status + ' needGeo=' + r.needGeo + ' geoHint=' + r.geoHint + ' msg=' + (r.message || ''));
+      // 名字可能来自「订阅链接导入」（不含扩展名），也可能来自已导入列表（含 .yaml）
+      var file = String(name || '');
+      if (!/\.(ya?ml|conf)$/.test(file)) file = file + '.yaml';
+      var path = PROFILES + '/' + file;
+      this.note = '正在启用 ' + file + '…';
+      activateFile(path, file).then(function (r) {
+        console.warn('PC activate ' + file + ' ok=' + r.ok + ' status=' + r.status + ' needGeo=' + r.needGeo + ' geoHint=' + r.geoHint + ' msg=' + (r.message || ''));
         if (r.ok) {
-          self.note = '已启用 ' + name;
-          self.current = name;
-          self.saveCurrent(name);
+          self.note = '已启用 ' + file;
+          self.current = file.replace(/\.(ya?ml|conf)$/, '');
+          self.saveCurrent(file);
           self.refreshAll();
           return;
         }
         if ((r.needGeo || r.geoHint) && !retried) {
           self.note = '下载 GeoIP 数据…';
           startGeoDownload();
-          self.pollGeo(name, 0);
+          self.pollGeo(file, 0);
           return;
         }
         self.note = '启用失败：' + (r.message || '');
@@ -598,26 +648,47 @@ export default {
     saveCurrent(name) {
       writeTextAtomic(SUB_FILE, JSON.stringify({ current: name }));
     },
-    onAddSub() {
+    // 点输入框 → 系统输入法
+    onEditUrl() {
       var self = this;
-      this.askText('粘贴订阅链接', 'https://...', function (text) {
-        if (!text) return;
-        var name = self.subNameFrom(text);
-        self.note = '下载订阅…';
-        console.warn('PC sub add ' + name + ' len=' + String(text).length);
-        fetchProfile(text, name).then(function (r) {
+      console.warn('PC url edit open');
+      this.openInput('粘贴订阅链接（http/https 或本地 yaml 路径）', 'https://', function (text) {
+        self.urlInput = String(text || '').trim();
+        console.warn('PC url input len=' + self.urlInput.length);
+      });
+    },
+    // 输入框旁的「导入」：直接按当前输入框内容导入
+    onImportUrl() {
+      var self = this;
+      var url = String(this.urlInput || '').trim();
+      if (!url) {
+        this.note = '先点输入框填订阅链接';
+        this.onEditUrl();
+        return;
+      }
+      if (this.importing) return;
+      this.importing = true;
+      var name = this.subNameFrom(url);
+      this.note = '下载订阅…';
+      console.warn('PC sub add name=' + name + ' len=' + url.length);
+      fetchProfile(url, name)
+        .then(function (r) {
           console.warn('PC sub add done ok=' + r.ok + ' msg=' + (r.message || ''));
           if (!r.ok) {
             self.note = '导入失败：' + (r.message || '');
-            return;
+            return null;
           }
-          self.profileUrl = String(text);
-          self.pendingUrl = { name: name, url: String(text) };
-          writeTextAtomic(PROFILES + '/' + name + '.url', String(text));
+          writeTextAtomic(PROFILES + '/' + name + '.url', url);
           self.loadProfiles();
           self.activateProfile(name);
+          return null;
+        })
+        .catch(function (e) {
+          self.note = '导入失败：' + ((e && e.message) || e);
+        })
+        .then(function () {
+          self.importing = false;
         });
-      });
     },
     subNameFrom(url) {
       var s2 = String(url || '');
@@ -628,34 +699,6 @@ export default {
       var stamp = String(d.getMonth() + 1) + String(d.getDate()) + '-' + String(d.getHours()) + String(d.getMinutes());
       return (host || 'sub') + '-' + stamp;
     },
-    onUpdateSub() {
-      var self = this;
-      var name = this.pickProfileName();
-      if (!name) {
-        self.note = '还没有订阅';
-        return;
-      }
-      this.note = '更新订阅…';
-      var urlFile = PROFILES + '/' + name + '.url';
-      readText(urlFile, 800).then(function (t) {
-        var u = String(t || '').trim();
-        if (!u) {
-          self.note = '这条订阅没有保存链接，请重新添加';
-          return;
-        }
-        return fetchProfile(u, name).then(function (r) {
-          if (!r.ok) {
-            self.note = '更新失败：' + (r.message || '');
-            return;
-          }
-          self.note = '已下载，正在启用…';
-          self.activateProfile(name);
-        });
-      });
-    },
-    pickProfileName() {
-      return this.profiles[0] || '';
-    },
     onOpenLog() {
       this.logOpen = true;
       this.loadLog();
@@ -665,15 +708,23 @@ export default {
     },
     loadLog() {
       var self = this;
-      tailLog(120)
+      tailLog(160)
         .then(function (t) {
-          self.logText = String(t || '（空）').slice(-6000);
+          var raw = String(t || '').replace(/\r/g, '');
+          var arr = raw.split('\n');
+          var out = [];
+          for (var i = 0; i < arr.length; i++) {
+            var line = arr[i].replace(/^\s+|\s+$/g, '');
+            if (line) out.push(line);
+          }
+          self.logLines = out.slice(-80);
+          console.warn('PC log lines=' + self.logLines.length);
         })
         .catch(function () {
-          self.logText = '读取日志失败';
+          self.logLines = ['（读取日志失败）'];
         });
     },
-    askText(title, placeholder, cb) {
+    openInput(title, placeholder, cb) {
       var self = this;
       try {
         if (!this._input) this._input = new InputSession();
@@ -683,6 +734,7 @@ export default {
           .then(function (r) {
             console.warn('PC input confirmed=' + (r && r.confirmed) + ' len=' + (r && r.text ? r.text.length : 0) + ' err=' + ((r && r.error) || ''));
             if (r && r.confirmed && r.text) cb(String(r.text).trim());
+            self.note = '';
           });
       } catch (e) {
         console.warn('PC input fail ' + (e && e.message));
@@ -696,9 +748,13 @@ export default {
       this.note = '扫描文件夹…';
       scanLocal()
         .then(function (list) {
-          self.localFiles = list;
-          self.note = list.length ? '找到 ' + list.length + ' 个配置文件' : '没找到 yaml/conf 文件';
-          console.warn('PC local scan n=' + list.length);
+          var out = [];
+          for (var i = 0; i < list.length; i++) {
+            out.push({ path: list[i], name: baseName(list[i]), dir: dirName(list[i]) });
+          }
+          self.localFiles = out;
+          self.note = out.length ? '找到 ' + out.length + ' 个配置文件' : '没找到 yaml/conf 文件';
+          console.warn('PC local scan n=' + out.length);
         })
         .catch(function () {
           self.note = '扫描失败';
@@ -711,273 +767,463 @@ export default {
       var self = this;
       this.note = '导入中…';
       console.warn('PC local import ' + file);
-      importLocal(file).then(function (r) {
-        console.warn('PC local import done ok=' + r.ok + ' msg=' + (r.message || ''));
-        if (!r.ok) {
-          self.note = '导入失败：' + (r.message || '');
-          return;
-        }
-        self.note = '已导入并启用';
-        self.onShowProfiles();
-      });
+      importLocal(file)
+        .then(function (r) {
+          console.warn('PC local import done ok=' + r.ok + ' msg=' + (r.message || ''));
+          if (!r.ok) {
+            self.note = '导入失败：' + (r.message || '');
+            return;
+          }
+          self.note = '已导入 ' + (r.name || '') + ' 并启用';
+          self.onShowProfiles();
+        })
+        .catch(function (e) {
+          self.note = '导入失败：' + ((e && e.message) || e);
+        });
+    },
+    animIn(view) {
+      var self = this;
+      var keys = ['home', 'nodes', 'subs', 'settings'];
+      for (var i = 0; i < keys.length; i++) {
+        var k = keys[i];
+        self.an[k] = k === view ? 0.02 : 1;
+        self.ty[k] = k === view ? 1.2 : 0;
+      }
+      var t0 = Date.now();
+      var tick = function () {
+        var p = Math.min(1, (Date.now() - t0) / 190);
+        var e = 1 - Math.pow(1 - p, 3);
+        self.an[view] = 0.02 + 0.98 * e;
+        self.ty[view] = 1.2 * (1 - e);
+        if (p < 1) setTimeout(tick, 16);
+      };
+      setTimeout(tick, 16);
     },
     setView(v) {
+      if (this.view !== v) this.animIn(v);
       this.view = v;
       if (v === 'subs') {
         this.loadProfiles();
         if (!this.localFiles.length) this.onScanLocal();
       }
       if (v === 'nodes' && this.running) this.loadProxies();
-      if (v === 'settings') this.loadEnvProxy();
-    },
-    loadEnvProxy() {
-      var self = this;
-      return envState().then(function (st) {
-        self.envOn = st.on;
-        self.envHits = st.envHits;
-      self.envPatched = st.patched || 0;
-        console.warn('PC envproxy on=' + st.on + ' mounted=' + st.mounted + ' hits=' + st.envHits + ' browsers=' + (st.patched || 0));
-      });
-    },
-    onToggleEnvProxy() {
-      var self = this;
-      if (this.envBusy) return;
-      this.envBusy = true;
-      var turningOn = !this.envOn;
-      this.note = turningOn ? '正在开启（8 秒后重启 UI）…' : '正在关闭（8 秒后重启 UI）…';
-      var APPID = '8001795325325330';
-      var p = turningOn ? envEnable(this.proxyAddr, APPID, 8) : envDisable(APPID, 8);
-      p.then(function (r) {
-        console.warn('PC envproxy toggle on=' + turningOn + ' ok=' + r.ok + ' msg=' + (r.message || ''));
-        if (!r.ok) {
-          self.note = '操作失败：' + (r.message || '');
-          self.envBusy = false;
-          return;
-        }
-        self.note = 'UI 即将重启…';
-      });
     }
   }
 };
 </script>
 
 <style lang="less" scoped>
-@import '../../styles/base.less';
+@import 'base.less';
 
 .page {
   width: 100vw;
   height: 100vh;
   background-color: #000000;
+  flex-direction: column;
 }
+
 .head {
   flex-direction: row;
   align-items: center;
   padding-left: 1.6vw;
   padding-right: 1.6vw;
-  padding-top: 0.8vh;
-  padding-bottom: 0.6vh;
+  padding-top: 0.7vw;
+  padding-bottom: 0.5vw;
 }
 .logo {
-  width: 3.6vw;
-  height: 3.6vw;
-  border-radius: 0.9vw;
+  width: 4vw;
+  height: 4vw;
+  border-radius: 1vw;
   margin-right: 1vw;
 }
 .title {
-  font-size: 1.85vw;
-  line-height: 2.3vw;
-  color: #e9ecf0;
+  font-size: 2vw;
+  line-height: 2.5vw;
+  color: #ffffff;
   margin-right: 1.2vw;
 }
 .sub {
-  font-size: 1.4vw;
+  font-size: 1.45vw;
   color: #8a929e;
 }
 .grow {
   flex: 1;
 }
-.pillBtn {
-  height: 5vw;
-  padding-left: 2.6vw;
-  padding-right: 2.6vw;
-  border-radius: 2.5vw;
-  justify-content: center;
-  align-items: center;
+.pill {
+  height: 4.7vw;
+  line-height: 4.7vw;
+  padding-left: 3vw;
+  padding-right: 3vw;
+  border-radius: 2.4vw;
+  font-size: 1.65vw;
+  text-align: center;
 }
 .pillOn {
-  background-color: #3a2b5c;
-}
-.pillOff {
-  background-color: #7c5cff;
-}
-.pillTxt {
-  font-size: 1.6vw;
+  background-color: #6d5bd0;
   color: #ffffff;
 }
+.pillOff {
+  background-color: #22d3ee;
+  color: #04121a;
+}
+
 .tabs {
   flex-direction: row;
-  align-items: center;
   padding-left: 1.6vw;
   padding-right: 1.6vw;
-  height: 4.8vw;
+  margin-bottom: 1vw;
 }
 .tab {
-  height: 4.3vw;
-  padding-left: 2.4vw;
-  padding-right: 2.4vw;
-  border-radius: 3.3vw;
-  justify-content: center;
-  align-items: center;
+  flex: 1;
+  height: 4.9vw;
+  line-height: 4.9vw;
+  text-align: center;
+  font-size: 1.7vw;
+  border-radius: 2.45vw;
   margin-right: 0.8vw;
 }
 .tabOn {
   background-color: #262a32;
+  color: #ffffff;
 }
 .tabOff {
-  background-color: #12141a;
-}
-.tabTxt {
-  font-size: 1.7vw;
-  color: #e9ecf0;
-}
-.noteTxt {
-  font-size: 1.3vw;
-  color: #7c5cff;
-}
-.body {
-  flex: 1;
-}
-.bodyIn {
-  padding-left: 1.6vw;
-  padding-right: 1.6vw;
-  padding-bottom: 1.2vh;
-}
-.cards {
-  flex-direction: row;
-}
-.card {
-  flex: 1;
-  background-color: #17191e;
-  border-radius: 1.2vw;
-  padding: 1vw 1.4vw;
-  margin-right: 1vw;
-  margin-bottom: 1vh;
-}
-.k {
-  font-size: 1.3vw;
+  background-color: #101216;
   color: #8a929e;
 }
-.v {
-  font-size: 1.9vw;
-  color: #e9ecf0;
-  margin-top: 0.4vh;
+
+.body {
+  flex: 1;
+  padding-left: 1.6vw;
+  padding-right: 1.6vw;
 }
-.hint {
-  font-size: 1.2vw;
-  color: #6b7280;
-  margin-top: 0.3vh;
+.pane {
+  flex-direction: column;
 }
+.footSpace {
+  height: 3vh;
+}
+
+/* 概览 */
+.warnBar {
+  flex-direction: row;
+  align-items: center;
+  background-color: #2b2109;
+  border-radius: 1.6vw;
+  padding: 1.2vw 1.6vw;
+  margin-bottom: 1.2vw;
+}
+.warnTxt {
+  flex: 1;
+  font-size: 1.5vw;
+  color: #f0c869;
+}
+.btnWarn {
+  height: 4.6vw;
+  line-height: 4.6vw;
+  padding-left: 2.4vw;
+  padding-right: 2.4vw;
+  border-radius: 2.3vw;
+  background-color: #22d3ee;
+  color: #04121a;
+  font-size: 1.6vw;
+  text-align: center;
+}
+.stats {
+  flex-direction: row;
+  justify-content: space-between;
+}
+.stat {
+  flex: 1;
+  background-color: #14161b;
+  border-radius: 2vw;
+  padding: 1.1vw 1.6vw;
+  margin-right: 1.2vw;
+  flex-direction: column;
+}
+.statK {
+  font-size: 1.45vw;
+  color: #7c848f;
+}
+.statV {
+  font-size: 1.95vw;
+  color: #ffffff;
+  margin-top: 0.6vw;
+}
+.statS {
+  font-size: 1.4vw;
+  color: #6d7581;
+  margin-top: 0.6vw;
+}
+.kv {
+  flex-direction: row;
+  align-items: center;
+  background-color: #14161b;
+  border-radius: 1.8vw;
+  padding: 1vw 1.6vw;
+  margin-top: 1vw;
+}
+.kvK {
+  font-size: 1.55vw;
+  color: #7c848f;
+  width: 15vw;
+}
+.kvV {
+  font-size: 1.7vw;
+  color: #ffffff;
+}
+
+.tip {
+  background-color: #10161b;
+  border-radius: 2vw;
+  padding: 1.6vw 1.8vw;
+  margin-top: 1.4vw;
+  flex-direction: column;
+}
+.tipTitle {
+  font-size: 1.75vw;
+  color: #22d3ee;
+  margin-bottom: 1vw;
+}
+.tipLine {
+  font-size: 1.55vw;
+  line-height: 2.5vw;
+  color: #c9cfd8;
+}
+.tipNote {
+  font-size: 1.35vw;
+  line-height: 2.3vw;
+  color: #6d7581;
+  margin-top: 0.8vw;
+}
+
+/* 节点 */
+.chipsWrap {
+  flex-direction: row;
+  align-items: center;
+  margin-bottom: 1.2vw;
+}
+.chips {
+  flex: 1;
+  height: 6vw;
+}
+.chipsRow {
+  flex-direction: row;
+}
+.chip {
+  height: 5vw;
+  line-height: 5vw;
+  padding-left: 2.2vw;
+  padding-right: 2.2vw;
+  border-radius: 2.5vw;
+  font-size: 1.6vw;
+  margin-right: 0.9vw;
+  text-align: center;
+}
+.chipOn {
+  background-color: #6d5bd0;
+  color: #ffffff;
+}
+.chipOff {
+  background-color: #14161b;
+  color: #98a0ab;
+}
+.btnNarrow {
+  width: 13vw;
+  height: 5vw;
+  line-height: 5vw;
+  text-align: center;
+  border-radius: 2.6vw;
+  background-color: #22d3ee;
+  color: #04121a;
+  font-size: 1.6vw;
+  margin-left: 1vw;
+}
+.node {
+  flex-direction: row;
+  align-items: center;
+  border-radius: 1.6vw;
+  padding: 1.1vw 1.5vw;
+  margin-bottom: 0.8vw;
+}
+.nodeOn {
+  background-color: #1d2130;
+}
+.nodeOff {
+  background-color: #101216;
+}
+.nodeName {
+  font-size: 1.75vw;
+  color: #e6eaf0;
+}
+.nodeDelay {
+  font-size: 1.6vw;
+}
+.dlNone {
+  color: #6d7581;
+}
+.dlGood {
+  color: #3ddc84;
+}
+.dlMid {
+  color: #f0c869;
+}
+.dlBad {
+  color: #fb7185;
+}
+
+/* 订阅 */
+.urlRow {
+  flex-direction: row;
+  align-items: center;
+  margin-bottom: 1.4vw;
+}
+.urlBox {
+  flex: 1;
+  height: 5.4vw;
+  justify-content: center;
+  background-color: #14161b;
+  border-radius: 1.6vw;
+  padding-left: 1.6vw;
+  padding-right: 1.6vw;
+  margin-right: 1.2vw;
+}
+.urlTxt {
+  font-size: 1.65vw;
+}
+.urlHave {
+  color: #ffffff;
+}
+.urlEmpty {
+  color: #6d7581;
+}
+.btn {
+  width: 12vw;
+  height: 5.4vw;
+  line-height: 5.4vw;
+  text-align: center;
+  border-radius: 1.6vw;
+  background-color: #22d3ee;
+  color: #04121a;
+  font-size: 1.7vw;
+}
+.subHead {
+  flex-direction: row;
+  align-items: center;
+  margin-top: 1vw;
+  margin-bottom: 0.7vw;
+}
+.subTitle {
+  font-size: 1.6vw;
+  color: #8a929e;
+}
+.btnGhost {
+  height: 4.4vw;
+  line-height: 4.4vw;
+  padding-left: 2vw;
+  padding-right: 2vw;
+  border-radius: 2.3vw;
+  background-color: #191c22;
+  color: #c9cfd8;
+  font-size: 1.55vw;
+  text-align: center;
+  margin-left: 0.8vw;
+}
+.btnSmall {
+  width: 10.5vw;
+  height: 4.5vw;
+  line-height: 4.5vw;
+  text-align: center;
+  border-radius: 2.4vw;
+  background-color: #22d3ee;
+  color: #04121a;
+  font-size: 1.6vw;
+  margin-left: 0.8vw;
+}
+.subRow {
+  flex-direction: row;
+  align-items: center;
+  background-color: #101216;
+  border-radius: 1.6vw;
+  padding: 0.9vw 1.3vw;
+  margin-bottom: 0.7vw;
+}
+.subName {
+  font-size: 1.7vw;
+  color: #e6eaf0;
+}
+.fileCol {
+  flex-direction: column;
+  width: 62vw;
+}
+.fileName {
+  font-size: 1.65vw;
+  color: #e6eaf0;
+}
+.fileDir {
+  font-size: 1.35vw;
+  color: #6d7581;
+  margin-top: 0.4vw;
+}
+.empty {
+  font-size: 1.45vw;
+  color: #6d7581;
+  margin-top: 1vw;
+  margin-bottom: 1vw;
+  line-height: 2.3vw;
+}
+
+/* 设置 */
 .row {
   flex-direction: row;
   align-items: center;
-  background-color: #17191e;
-  border-radius: 1vw;
-  padding: 0.5vw 1.5vw;
-  margin-bottom: 0.8vh;
+  background-color: #14161b;
+  border-radius: 1.8vw;
+  padding: 1vw 1.6vw;
+  margin-bottom: 1vw;
 }
 .rowK {
-  font-size: 1.6vw;
-  color: #8a929e;
-  width: 16vw;
+  font-size: 1.65vw;
+  color: #98a0ab;
+  width: 15vw;
 }
 .rowV {
-  font-size: 1.6vw;
-  color: #e9ecf0;
-}
-.chips {
-  flex-direction: row;
-  flex-wrap: wrap;
-  margin-bottom: 0.6vh;
-}
-.chip {
-  height: 5.2vw;
-  padding-left: 2.2vw;
-  padding-right: 2.2vw;
-  border-radius: 2.9vw;
-  justify-content: center;
-  align-items: center;
-  margin-right: 0.8vw;
-  margin-bottom: 0.6vh;
-}
-.chipOn {
-  background-color: #7c5cff;
-}
-.chipOff {
-  background-color: #1c1f26;
-}
-.chipAct {
-  background-color: #22d3ee;
-}
-.chipTxt {
-  font-size: 1.6vw;
-  color: #ffffff;
-}
-.nodeRow {
-  flex-direction: row;
-  align-items: center;
-  background-color: #17191e;
-  border-radius: 1vw;
-  padding: 1.25vw 1.5vw;
-  margin-bottom: 0.6vh;
-}
-.nodeName {
   font-size: 1.7vw;
-}
-.nodeOn {
-  color: #7c5cff;
-}
-.nodeOff {
-  color: #e9ecf0;
-}
-.nodeDelay {
-  font-size: 1.55vw;
-}
-.dlNone {
-  color: #4b5563;
-}
-.dlGood {
-  color: #34d399;
-}
-.dlMid {
-  color: #fbbf24;
-}
-.dlBad {
-  color: #ff6b6b;
-}
-.empty {
-  font-size: 1.4vw;
-  color: #6b7280;
-  margin-top: 1vh;
-}
-.miniBtn {
-  height: 5.8vw;
-  padding-left: 2.2vw;
-  padding-right: 2.2vw;
-  border-radius: 2.9vw;
-  justify-content: center;
-  align-items: center;
-  margin-left: 0.6vw;
-}
-.miniOn {
-  background-color: #7c5cff;
-}
-.miniOff {
-  background-color: #262a32;
-}
-.miniTxt {
-  font-size: 1.55vw;
   color: #ffffff;
 }
+.seg {
+  width: 12vw;
+  height: 4.6vw;
+  line-height: 4.6vw;
+  text-align: center;
+  border-radius: 2.3vw;
+  font-size: 1.6vw;
+  margin-left: 0.9vw;
+}
+.segOn {
+  background-color: #6d5bd0;
+  color: #ffffff;
+}
+.segOff {
+  background-color: #191c22;
+  color: #98a0ab;
+}
+
+/* 底部提示 */
+.toast {
+  position: absolute;
+  left: 2vw;
+  right: 2vw;
+  bottom: 1.2vw;
+  background-color: #1b1f27;
+  border-radius: 1.6vw;
+  padding: 1.1vw 1.6vw;
+}
+.toastTxt {
+  font-size: 1.5vw;
+  color: #dfe5ee;
+}
+
+/* 日志 */
 .logWrap {
   position: absolute;
   left: 0;
@@ -985,38 +1231,26 @@ export default {
   width: 100vw;
   height: 100vh;
   background-color: #000000;
+  flex-direction: column;
 }
 .logHead {
   flex-direction: row;
   align-items: center;
-  height: 8vh;
-  padding-left: 1.6vw;
-  padding-right: 1.6vw;
+  padding: 1.2vw 1.6vw;
 }
 .logTitle {
-  font-size: 1.7vw;
-  color: #e9ecf0;
+  font-size: 1.8vw;
+  color: #ffffff;
 }
-.logScroll {
+.logBody {
   flex: 1;
   padding-left: 1.6vw;
   padding-right: 1.6vw;
-  padding-bottom: 1vh;
 }
-.logTxt {
-  font-size: 1.15vw;
-  line-height: 2.2vh;
-  color: #9aa3af;
+.logLine {
+  font-size: 1.4vw;
+  line-height: 2.5vw;
+  color: #c9cfd8;
+  margin-bottom: 0.35vw;
 }
-.chip{flex-grow:0;flex-shrink:0;}
-.chipAct{width:12vw;}
-.actTxt{width:9.6vw;text-align:center;line-height:4.6vw;}
-.abtn{width:14vw;height:6.4vw;line-height:6.4vw;text-align:center;font-size:1.65vw;color:#04121a;background-color:#22d3ee;border-radius:3.2vw;margin-left:0.8vw;margin-bottom:0.6vh;}
-.abtn2{width:14vw;height:6.4vw;line-height:6.4vw;text-align:center;font-size:1.65vw;color:#e9ecf0;background-color:#1c1f26;border-radius:3.2vw;margin-left:0.8vw;margin-bottom:0.6vh;}
-.dlBar{flex-direction:row;align-items:center;background-color:#2a1f12;border-radius:1vw;padding:0.7vw 1.2vw;margin-bottom:0.8vh;}
-.dlTxt{font-size:1.35vw;color:#f6d365;}
-.hint2{font-size:1.35vw;line-height:1.9vw;color:#8b9199;margin-top:0.4vh;margin-bottom:1vh;padding-left:0.4vw;padding-right:0.4vw;}
-.gscroll{height:6.6vw;}
-.grow-row{flex-direction:row;align-items:center;padding-bottom:0.4vh;}
-.abtnNarrow{width:11vw;margin-left:1vw;}
 </style>

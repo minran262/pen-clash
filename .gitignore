@@ -1,0 +1,23 @@
+# 构建产物
+8001795325325330.*.amr
+*.amr
+.falcon_/
+.falcon_tmp/
+
+# 本地临时脚本 / 抓包 / 备份
+_*.cjs
+_*.sh
+_*.log
+_*.bin
+_*.png
+_dev*.log
+_design/
+
+# 依赖与系统
+node_modules/
+.DS_Store
+Thumbs.db
+_*.py
+_*.json
+_*.txt
+shots/
